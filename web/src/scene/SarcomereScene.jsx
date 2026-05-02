@@ -47,6 +47,8 @@ export default function SarcomereScene({
   const breathRef       = useRef();
   const myosinCoreRef   = useRef();
   const xbridgeRefs     = useRef([]);
+  /* 每 head 独立 ref — 12 对 × 2 head = 24 entries: { group, glow, side, baseX } */
+  const myosinHeadRefs  = useRef([]);
   const tTubeRefL       = useRef();
   const tTubeRefR       = useRef();
   const srRefs          = useRef([]);
@@ -193,51 +195,104 @@ export default function SarcomereScene({
       });
     });
 
-    // 2) 横桥循环 (Lymn-Taylor cycle) — 异步附着, 不再 12 个齐刷
-    //    attachWave 决定该 bridge 此刻是否处于 "结合状态":
-    //      未附着 → 直立, 略外伸 (像在等待结合)
-    //      附着中 → 走 4 步 power stroke (cocked → stroke → bound)
-    //    模式差异:
-    //      mh        : 阈值降, 同时约 75% 在工作 (拥挤过载)
-    //      brody     : recovery 段附着率维持中等, 但解离慢
-    //      myotonia  : recovery 段仍有 ~30% 卡住 (放松失败)
-    const phase = t * Math.max(xbFreq, 0.1) * Math.PI * 2;
+    // 2) 每 head 独立的横桥循环 (Lymn-Taylor cycle, 24 个 head 各自有相位)
+    //    单个 head 在一个完整 cycle 中走过 4 阶段:
+    //      detached  [0.00, 0.20)  → 略抬起, glow=0          (等待)
+    //      reaching  [0.20, 0.40)  → 弯向 actin, glow 渐起    (接触)
+    //      attached  [0.40, 0.55)  → 接触 actin, glow 强      (结合)
+    //      stroke    [0.55, 0.75)  → 后摆 (拉动 actin), glow 强 (做工)
+    //      release   [0.75, 1.00)  → 弹回, glow 衰减          (松开)
+    //
+    //    bindStrength (caExposure × phase 衍生) 决定 head 是否进入 cycle 还是停在 detached
+    //
+    //    mode 行为:
+    //      normal   : 干净 cycle
+    //      mh       : bind 概率提高 (30% bias), reaching/stroke 更频繁
+    //      brody    : recovery 段 release 缓慢 (lerp 系数减半), glow 拖着
+    //      myotonia : recovery 段 30% head 卡在 attached/stroke 不释放
     const isMh       = mode === 'mh';
     const isBrody    = mode === 'brody';
     const isMyotonia = mode === 'myotonia';
     const inRecoveryPhase = t > 45;
 
-    xbridgeRefs.current.forEach((ref, i) => {
-      if (!ref) return;
-      /* 非匀分相位偏移 — 加入轻微扰动让 12 对显得有机不规整 */
-      const seedOffset = i * 0.71 + Math.sin(i * 2.3) * 0.42;
-      const localPhase = (phase + seedOffset) % (Math.PI * 2);
+    /* phase 近似驱动 bindStrength (替代直接用 audio engine 的 currentAudioPhase) */
+    const phaseBindStrength =
+      t < 5  ? 0.0
+    : t < 15 ? 0.28
+    : t < 26 ? 0.55
+    : t < 30 ? 0.78
+    : t < 42 ? 1.0
+    : t < 45 ? 0.55
+    :          0.18;
+    const bindStrength = saturate(phaseBindStrength * (0.4 + caRatio * 0.7));
 
-      /* 附着门控 — 1.2 Hz 慢波 × 每 bridge 独立相位 */
-      const attachWave = Math.sin(t * 1.2 + i * 1.31);
-      let attachThreshold = -0.1;                                   /* 默认 ~55% 同时附着 */
-      if (isMh)                          attachThreshold = -0.5;    /* MH: ~75% (拥挤) */
-      if (isMyotonia && inRecoveryPhase) attachThreshold =  0.4;    /* Myotonia 卡住: 30% 仍黏着 */
-      if (isBrody    && inRecoveryPhase) attachThreshold =  0.0;    /* Brody 慢解离: 50% 拖着 */
+    /* 每 head 的循环周期 ∝ 1/xbFreq (xbFreq 高则更快) */
+    const cycleSpeed = Math.max(xbFreq, 0.6) * 0.6;  /* 0.36 - ~5 cycles/sec */
 
-      const isAttached = caRatio > 0.18 && attachWave > attachThreshold;
+    myosinHeadRefs.current.forEach((h, i) => {
+      if (!h || !h.group) return;
+      const sign = h.sign;
 
-      let targetRot, targetExtend;
-      if (!isAttached) {
-        /* 解离: 直立微外伸 (在等待下次结合) */
-        targetRot    = 0;
-        targetExtend = 0.06;
-      } else {
-        /* 附着: 4 步 power stroke */
-        const stage = localPhase / (Math.PI / 2);
-        if      (stage < 1) { targetRot = -0.15; targetExtend = 0.02; }
-        else if (stage < 2) { targetRot = -0.55; targetExtend = 0.05; }
-        else if (stage < 3) { targetRot = +0.55; targetExtend = -0.04; }
-        else                { targetRot = +0.20; targetExtend = -0.02; }
+      /* 每 head 独立 phaseOffset — 错峰, 避免 24 个齐刷 */
+      const offsetSeed = i * 0.83 + Math.sin(i * 1.7) * 0.31;
+      const cyclePhase = (t * cycleSpeed + offsetSeed) % 1;
+
+      /* 该 head 是否进入 cycle (vs 停在 detached) — 概率 = bindStrength × bias */
+      let bindBias = 1.0;
+      if (isMh)                                                bindBias *= 1.32;
+      if (isMyotonia && inRecoveryPhase) {
+        /* Myotonia: 30% head 强制进入 attached/stroke (卡住) */
+        const stuck = (Math.sin(i * 0.91) + 1) * 0.5 < 0.3;
+        if (stuck) bindBias = 1.6;
       }
-      const dir = i % 2 === 0 ? 1 : -1;
-      ref.rotation.z = THREE.MathUtils.lerp(ref.rotation.z, targetRot * dir, 0.15);
-      ref.position.y = THREE.MathUtils.lerp(ref.position.y, targetExtend, 0.15);
+      const headBindable = (bindStrength * bindBias) > ((Math.sin(i * 1.13) + 1) * 0.5) * 0.55;
+
+      let tilt, extend, glowOpacity;
+      if (!headBindable) {
+        /* Detached — 略抬起, 完全无 glow */
+        tilt        = 0.0;
+        extend      = 0.05;
+        glowOpacity = 0;
+      } else if (cyclePhase < 0.20) {
+        /* Detached 阶段 (周期内 idle) */
+        tilt        = 0.0;
+        extend      = 0.04;
+        glowOpacity = 0;
+      } else if (cyclePhase < 0.40) {
+        /* Reaching — 头部弯向 actin, glow 渐起 */
+        const r = (cyclePhase - 0.20) / 0.20;
+        tilt        = lerp(0.0, -0.18, r);
+        extend      = lerp(0.04, -0.01, r);
+        glowOpacity = lerp(0, 0.42, r);
+      } else if (cyclePhase < 0.55) {
+        /* Attached — 接触 actin, glow 强 */
+        tilt        = -0.18;
+        extend      = -0.02;
+        glowOpacity = 0.62;
+      } else if (cyclePhase < 0.75) {
+        /* Power stroke — 后摆 (拉动 actin), glow 维持 */
+        const r = (cyclePhase - 0.55) / 0.20;
+        tilt        = lerp(-0.18, +0.32, r);
+        extend      = lerp(-0.02, -0.04, r);
+        glowOpacity = lerp(0.62, 0.55, r);
+      } else {
+        /* Release — 头部弹回, glow 衰减 */
+        const r = (cyclePhase - 0.75) / 0.25;
+        /* Brody recovery: release 减速 (glow 拖着) */
+        const releaseRate = (isBrody && inRecoveryPhase) ? r * 0.45 : r;
+        tilt        = lerp(+0.32, 0.0, releaseRate);
+        extend      = lerp(-0.04, 0.05, releaseRate);
+        glowOpacity = lerp(0.55, 0, releaseRate);
+      }
+
+      /* Tilt 方向: upper head (sign=+1) 用 tilt 原值; lower (sign=-1) 反向, 看起来对称 */
+      const targetRotZ = tilt * sign;
+      h.group.rotation.z = THREE.MathUtils.lerp(h.group.rotation.z, targetRotZ, 0.18);
+      h.group.position.y = THREE.MathUtils.lerp(h.group.position.y, extend * sign, 0.18);
+
+      if (h.glow && h.glow.material) {
+        h.glow.material.opacity = THREE.MathUtils.lerp(h.glow.material.opacity, glowOpacity, 0.22);
+      }
     });
 
     // 3) Ca²⁺ 浓度 → troponin 颜色 + 大小脉动 (遍历 4 套, 共 24 颗)
@@ -342,14 +397,16 @@ export default function SarcomereScene({
           />
         </mesh>
 
-        {/* ============ 横桥: 12 对, 头球 + 桥臂 ============ */}
+        {/* ============ 横桥: 12 对 × 2 head = 24 个独立 head, 每个有 stalk + neck + head + binding glow ============ */}
         {Array.from({ length: N_XB_PAIRS }).map((_, i) => {
           const x = -1.05 + (i / (N_XB_PAIRS - 1)) * 2.1;
           return (
             <CrossBridge
               key={`xb-${i}`}
               x={x}
+              pairIndex={i}
               groupRef={(r) => (xbridgeRefs.current[i] = r)}
+              headRefs={myosinHeadRefs}
               pointerHandlers={makePointerHandlers('myosin')}
             />
           );
@@ -405,59 +462,94 @@ export default function SarcomereScene({
  * 横桥: 头球 + 桥臂构成一对马达蛋白头部.
  * 上下各一对, 共 4 个 mesh; 整组 ref 由 useFrame 控制 rotation.z + position.y 演动作.
  */
-function CrossBridge({ x, groupRef, pointerHandlers }) {
+function CrossBridge({ x, pairIndex, groupRef, headRefs, pointerHandlers }) {
+  /* 一对横桥 = 上下两个独立 MyosinHead, 每 head 有自己的 group/glow ref, 独立动画 */
   return (
     <group position={[x, 0, 0]} ref={groupRef} {...pointerHandlers}>
-      {/* 上半 — 桥臂 */}
-      <mesh position={[0, 0.14, 0]} castShadow>
-        <cylinderGeometry args={[0.034, 0.046, 0.24, 14]} />
+      <MyosinHead side="upper" headIndex={pairIndex * 2}     baseX={x} headRefs={headRefs} />
+      <MyosinHead side="lower" headIndex={pairIndex * 2 + 1} baseX={x} headRefs={headRefs} />
+    </group>
+  );
+}
+
+/**
+ * MyosinHead — 单个肌球蛋白头部
+ *   stalk (颈杆)        从 myosin 表面伸出
+ *   neckJoint (关节球)  让 head 不像死直柱
+ *   head (头球)         真正接触 actin 的部分
+ *   bindingGlow         接触点暖金高光, 默认 opacity=0
+ *
+ * group 整体随 useFrame 动:
+ *   rotation.z   控制 reach/stroke 摆动
+ *   position.y   控制 extend/retract
+ *   bindingGlow.material.opacity 控制结合可见性
+ */
+function MyosinHead({ side, headIndex, baseX, headRefs }) {
+  const sign = side === 'upper' ? 1 : -1;
+
+  /* 注册 ref 到父级数组 */
+  const setGroup = (n) => {
+    if (!headRefs.current[headIndex]) headRefs.current[headIndex] = {};
+    headRefs.current[headIndex].group = n;
+    headRefs.current[headIndex].side  = side;
+    headRefs.current[headIndex].baseX = baseX;
+    headRefs.current[headIndex].sign  = sign;
+  };
+  const setGlow = (n) => {
+    if (!headRefs.current[headIndex]) headRefs.current[headIndex] = {};
+    headRefs.current[headIndex].glow = n;
+  };
+
+  return (
+    <group ref={setGroup}>
+      {/* Stalk 颈杆 — 从 myosin 表面 (y=0) 伸到 y=±0.24, 略锥形 */}
+      <mesh position={[0, sign * 0.13, 0]} castShadow>
+        <cylinderGeometry args={[0.030, 0.044, 0.26, 14]} />
         <meshPhysicalMaterial
-          color="#a08055"
-          roughness={0.4}
-          metalness={0.6}
+          color="#9d7d52"
+          roughness={0.42}
+          metalness={0.58}
           clearcoat={0.3}
-          clearcoatRoughness={0.4}
+          clearcoatRoughness={0.42}
           emissive="#3a2c18"
           emissiveIntensity={0.1}
         />
       </mesh>
-      {/* 上半 — 头球 */}
-      <mesh position={[0, 0.3, 0]} castShadow>
-        <sphereGeometry args={[0.078, 18, 14]} />
+      {/* Neck joint 关节球 — 极小, 让 head 看起来不是死柱 */}
+      <mesh position={[0, sign * 0.245, 0]} castShadow>
+        <sphereGeometry args={[0.038, 12, 10]} />
+        <meshPhysicalMaterial
+          color="#a98859"
+          roughness={0.36}
+          metalness={0.64}
+          clearcoat={0.42}
+          clearcoatRoughness={0.32}
+          emissive="#3a2c18"
+          emissiveIntensity={0.1}
+        />
+      </mesh>
+      {/* Head 头球 — 主接触部位 */}
+      <mesh position={[0, sign * 0.32, 0]} castShadow>
+        <sphereGeometry args={[0.080, 18, 14]} />
         <meshPhysicalMaterial
           color="#b08c5d"
-          roughness={0.34}
-          metalness={0.68}
-          clearcoat={0.42}
-          clearcoatRoughness={0.3}
+          roughness={0.32}
+          metalness={0.7}
+          clearcoat={0.46}
+          clearcoatRoughness={0.28}
           emissive="#3a2c18"
           emissiveIntensity={0.1}
         />
       </mesh>
-      {/* 下半 — 桥臂 */}
-      <mesh position={[0, -0.14, 0]} castShadow>
-        <cylinderGeometry args={[0.034, 0.046, 0.24, 14]} />
-        <meshPhysicalMaterial
-          color="#a08055"
-          roughness={0.4}
-          metalness={0.6}
-          clearcoat={0.3}
-          clearcoatRoughness={0.4}
-          emissive="#3a2c18"
-          emissiveIntensity={0.1}
-        />
-      </mesh>
-      {/* 下半 — 头球 */}
-      <mesh position={[0, -0.3, 0]} castShadow>
-        <sphereGeometry args={[0.078, 18, 14]} />
-        <meshPhysicalMaterial
-          color="#b08c5d"
-          roughness={0.34}
-          metalness={0.68}
-          clearcoat={0.42}
-          clearcoatRoughness={0.3}
-          emissive="#3a2c18"
-          emissiveIntensity={0.1}
+      {/* Binding glow — head 顶端暖金辉光, 接触 actin 时点亮 */}
+      <mesh ref={setGlow} position={[0, sign * 0.36, 0]}>
+        <sphereGeometry args={[0.052, 14, 10]} />
+        <meshBasicMaterial
+          color="#F4C97A"
+          transparent
+          opacity={0}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
         />
       </mesh>
     </group>
@@ -1011,3 +1103,7 @@ const CaParticles = React.forwardRef(function CaParticles({ timeseries, caCol, m
     </instancedMesh>
   );
 });
+
+/* ============== Helpers ============== */
+function saturate(x) { return Math.max(0, Math.min(1, x)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
