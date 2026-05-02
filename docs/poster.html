@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>肌节交响曲 · Sarcomere Symphony — 海报 / Poster</title>
+<style>
+  @page { size: A4; margin: 18mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue",
+                 "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
+    color: #1a1a1a;
+    background: #fff;
+    line-height: 1.65;
+    padding: 22mm 16mm;
+    max-width: 200mm;
+    margin: 0 auto;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .title {
+    font-size: 38pt;
+    font-weight: 300;
+    letter-spacing: 0.1em;
+    color: #ff7e47;
+    margin: 0;
+    line-height: 1.1;
+  }
+  .subtitle {
+    font-size: 13pt;
+    letter-spacing: 0.32em;
+    color: #888;
+    text-transform: uppercase;
+    margin-top: 4mm;
+  }
+  .tagline {
+    font-size: 13pt;
+    color: #444;
+    margin-top: 6mm;
+    padding-bottom: 8mm;
+    border-bottom: 2px solid #4a9eff;
+  }
+  .qr-row {
+    display: flex;
+    align-items: center;
+    gap: 14mm;
+    margin: 14mm 0;
+  }
+  .qr-placeholder {
+    width: 55mm;
+    height: 55mm;
+    background: #f5f5f5;
+    border: 1.5px dashed #c0c0c0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #999;
+    font-size: 9pt;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .qr-placeholder img { width: 100%; height: 100%; object-fit: contain; }
+  .qr-info { flex: 1; }
+  .qr-url {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11pt;
+    color: #4a9eff;
+    word-break: break-all;
+    background: #f0f6ff;
+    padding: 4mm;
+    border-radius: 2mm;
+  }
+  h2 {
+    font-size: 13pt;
+    font-weight: 500;
+    color: #4a9eff;
+    margin: 8mm 0 2mm;
+    letter-spacing: 0.04em;
+  }
+  p { font-size: 11pt; color: #333; margin: 0 0 3mm; }
+  ol { padding-left: 6mm; font-size: 11pt; color: #333; }
+  ol li { margin-bottom: 2mm; }
+  .refs {
+    font-size: 9pt;
+    color: #666;
+    line-height: 1.7;
+    background: #fafafa;
+    padding: 4mm 6mm;
+    border-left: 3px solid #ff7e47;
+  }
+  .author {
+    margin-top: 14mm;
+    padding-top: 4mm;
+    border-top: 1px solid #ddd;
+    text-align: right;
+    color: #666;
+    font-size: 10pt;
+    line-height: 1.8;
+  }
+  .author strong { color: #1a1a1a; font-weight: 500; }
+  .icon-list { display: flex; gap: 14mm; margin: 4mm 0; flex-wrap: wrap; }
+  .icon-item {
+    flex: 1;
+    min-width: 50mm;
+    padding: 4mm 5mm;
+    background: #fafafa;
+    border-radius: 2mm;
+    border-left: 2px solid #ff7e47;
+  }
+  .icon-item .name { font-size: 11pt; color: #1a1a1a; font-weight: 500; }
+  .icon-item .desc { font-size: 9pt; color: #666; margin-top: 1mm; }
+  @media print {
+    body { padding: 0; }
+    .no-print { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<h1 class="title">肌节交响曲</h1>
+<div class="subtitle">Sarcomere Symphony</div>
+<div class="tagline">数据驱动的肌肉分子声音化 · ECC, sonified.</div>
+
+<div class="qr-row">
+  <div class="qr-placeholder">
+    <!-- Day 15: 这里粘贴 QR 码图片
+         <img src="qrcode.png" alt="QR" />
+    -->
+    [ QR 码在此<br>请粘贴 ]
+  </div>
+  <div class="qr-info">
+    <h2 style="margin-top: 0;">扫码体验</h2>
+    <p style="margin-bottom: 3mm;">手机/电脑浏览器打开 — 点击播放即可听到。</p>
+    <div class="qr-url">https://&lt;your-username&gt;.github.io/sarcomere-symphony/</div>
+  </div>
+</div>
+
+<h2>这是什么</h2>
+<p>把肌肉的滑行学说和兴奋-收缩偶联机制 (ECC) 做成 60 秒的交互式分子音乐 + 同步 3D 可视化。
+动作电位是低音鼓, Ca²⁺ 释放是金属铃声, 横桥循环是 4 音符 motif。
+你听到的每一个声音都对应一个生理事件 — 这不是配 BGM 的动画, 是数据本身在唱歌。</p>
+
+<h2>四种生理状态</h2>
+<div class="icon-list">
+  <div class="icon-item">
+    <div class="name">正常 · Normal</div>
+    <div class="desc">大调上行 motif, 健康进取</div>
+  </div>
+  <div class="icon-item">
+    <div class="name">Brody 病</div>
+    <div class="desc">SERCA 缺陷, 小调拖尾</div>
+  </div>
+  <div class="icon-item">
+    <div class="name">恶性高热</div>
+    <div class="desc">RyR1 失控, 减和弦失真</div>
+  </div>
+  <div class="icon-item">
+    <div class="name">肌强直</div>
+    <div class="desc">通道病, 单音锁死</div>
+  </div>
+</div>
+
+<h2>怎么玩</h2>
+<ol>
+  <li>扫码 / 访问 URL, 进入网页</li>
+  <li>点 <strong>▶ 播放</strong>, 看 60 秒分子音乐 MV</li>
+  <li>切换 4 种生理状态, 听音乐人格如何随病理变化</li>
+  <li>拖 <strong>运动剧烈程度</strong> 滑块, 改变 AP 频率</li>
+  <li>按 <strong>F 键</strong> 进入演示模式 (全屏 · 隐藏 UI)</li>
+</ol>
+
+<h2>技术架构</h2>
+<p>Python (numpy/pandas) 跑简化 Huxley 1957 模型, 输出 ECC 时序 csv;
+Tone.js (Web Audio) 在浏览器实时合成事件音色, 叠加 AIVA 生成的电影氛围底层;
+Three.js (R3F) 渲染肌节 3D, 共用同一条时间轴。 数据 → 音乐 → 视觉, 三轨同步。</p>
+
+<h2>引用</h2>
+<div class="refs">
+  Huxley AF. <em>Prog Biophys Biophys Chem</em> 1957;7:255-318.<br>
+  Bers DM. <em>Nature</em> 2002;415:198-205.<br>
+  Buehler MJ. <em>ACS Nano</em> 2019;13(7):7471-7482.<br>
+  Braun et al. <em>Biotechnol Bioeng</em> 2024.<br>
+  The Sound of Science. <em>EMBO Reports</em> 2024;25:e44319.
+</div>
+
+<div class="author">
+  <strong>赵博研</strong> · 协和医班 2024 · 北京理工大学<br>
+  《人体解剖生理学》理论课创新大作业 · 2026 春<br>
+  代码 MIT 开源, 鼓励作为"共享电子资源"传播
+</div>
+
+</body>
+</html>
