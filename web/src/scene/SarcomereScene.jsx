@@ -45,20 +45,23 @@ export default function SarcomereScene({
   onElementHover,
 }) {
   const breathRef       = useRef();
-  const leftActinRef    = useRef();
-  const rightActinRef   = useRef();
   const myosinCoreRef   = useRef();
   const xbridgeRefs     = useRef([]);
-  const troponinRefsL   = useRef([]);
-  const troponinRefsR   = useRef([]);
-  const tropomyosinRefL = useRef();
-  const tropomyosinRefR = useRef();
   const tTubeRefL       = useRef();
   const tTubeRefR       = useRef();
   const srRefs          = useRef([]);
   const caParticlesRef  = useRef();
   const plinthGlowRef   = useRef();
   const pulseStarts     = useRef({});
+
+  /* Actin 装配 — 每侧两条 (上 y=+0.28, 下 y=-0.28), heads 才能咬合 actin */
+  const actinAssemblyRefs = useRef({
+    leftTop:  { actin: null, tropomyosin: null, troponins: [], yOffset: +0.28 },
+    leftBot:  { actin: null, tropomyosin: null, troponins: [], yOffset: -0.28 },
+    rightTop: { actin: null, tropomyosin: null, troponins: [], yOffset: +0.28 },
+    rightBot: { actin: null, tropomyosin: null, troponins: [], yOffset: -0.28 },
+  });
+  const ASSEMBLY_KEYS = ['leftTop', 'leftBot', 'rightTop', 'rightBot'];
 
   const tensionCol = `tension_${mode}`;
   const xbCol      = `xb_${mode}`;
@@ -157,34 +160,37 @@ export default function SarcomereScene({
       plinthGlowRef.current.material.opacity = 0.08 + caRatio * 0.18;
     }
 
-    setEmissive(leftActinRef.current, 0.18);
-    setEmissive(rightActinRef.current, 0.18);
+    ASSEMBLY_KEYS.forEach((key) => {
+      const a = actinAssemblyRefs.current[key];
+      setEmissive(a.actin, 0.18);
+      setEmissive(a.tropomyosin, 0.06);
+    });
     setEmissive(myosinCoreRef.current, 0.12);
     xbridgeRefs.current.forEach((r) => setEmissive(r, 0.1));
-    setEmissive(tropomyosinRefL.current, 0.06);
-    setEmissive(tropomyosinRefR.current, 0.06);
     setEmissive(caParticlesRef.current, 0.9);
 
-    // 1) 滑行学说: actin 向中心位移
+    // 1) 滑行学说: 4 条 actin 同步向中心位移
+    //    tropomyosin 跟 actin 滑行 + 受 Ca 调制 "向 myosin 让位"
+    //      上侧(y=+0.34): Ca 高时 y 下沉 -> 0.29 (靠近 actin/myosin)
+    //      下侧(y=-0.34): Ca 高时 y 上浮 -> -0.29
     const slide = tension * MAX_SLIDE;
-    if (leftActinRef.current)  leftActinRef.current.position.x  = -SARC_HALF_LEN + slide;
-    if (rightActinRef.current) rightActinRef.current.position.x = +SARC_HALF_LEN - slide;
+    const slideX = { left: -SARC_HALF_LEN + slide, right: +SARC_HALF_LEN - slide };
 
-    // tropomyosin 位置: 跟 actin 滑行 + 受 Ca 调制下沉 (让位露出 myosin binding sites)
-    const tropoY = 0.13 - caRatio * 0.07;
-    if (tropomyosinRefL.current) {
-      tropomyosinRefL.current.position.x = -SARC_HALF_LEN + slide;
-      tropomyosinRefL.current.position.y = tropoY;
-    }
-    if (tropomyosinRefR.current) {
-      tropomyosinRefR.current.position.x = +SARC_HALF_LEN - slide;
-      tropomyosinRefR.current.position.y = tropoY;
-    }
-    troponinRefsL.current.forEach((r) => {
-      if (r) r.position.x = (r.userData.baseX || 0) - SARC_HALF_LEN + slide;
-    });
-    troponinRefsR.current.forEach((r) => {
-      if (r) r.position.x = (r.userData.baseX || 0) + SARC_HALF_LEN - slide;
+    ASSEMBLY_KEYS.forEach((key) => {
+      const a = actinAssemblyRefs.current[key];
+      const x = key.startsWith('left') ? slideX.left : slideX.right;
+      const sign = a.yOffset >= 0 ? 1 : -1;
+      const tropoBaseY = a.yOffset + sign * 0.06;          /* 默认 ±0.34 */
+      const tropoY     = tropoBaseY - sign * caRatio * 0.05; /* Ca 高 → 靠近 actin */
+
+      if (a.actin) a.actin.position.x = x;
+      if (a.tropomyosin) {
+        a.tropomyosin.position.x = x;
+        a.tropomyosin.position.y = tropoY;
+      }
+      a.troponins.forEach((r) => {
+        if (r) r.position.x = (r.userData.baseX || 0) + x;
+      });
     });
 
     // 2) 横桥循环 (Lymn-Taylor cycle) — 异步附着, 不再 12 个齐刷
@@ -234,18 +240,20 @@ export default function SarcomereScene({
       ref.position.y = THREE.MathUtils.lerp(ref.position.y, targetExtend, 0.15);
     });
 
-    // 3) Ca²⁺ 浓度 → troponin 颜色 + 大小脉动
+    // 3) Ca²⁺ 浓度 → troponin 颜色 + 大小脉动 (遍历 4 套, 共 24 颗)
     const trUnitPulse = 1 + Math.sin(t * 8) * caRatio * 0.15;
-    [...troponinRefsL.current, ...troponinRefsR.current].forEach((r) => {
-      if (!r || !r.material) return;
-      r.material.color.setRGB(
-        0.3725 + caRatio * 0.4157,
-        0.6588 - caRatio * 0.0549,
-        0.8275 - caRatio * 0.5373,
-      );
-      r.material.emissive.copy(r.material.color);
-      r.material.emissiveIntensity = 0.32 + caRatio * 0.85;
-      r.scale.setScalar(trUnitPulse);
+    ASSEMBLY_KEYS.forEach((key) => {
+      actinAssemblyRefs.current[key].troponins.forEach((r) => {
+        if (!r || !r.material) return;
+        r.material.color.setRGB(
+          0.3725 + caRatio * 0.4157,
+          0.6588 - caRatio * 0.0549,
+          0.8275 - caRatio * 0.5373,
+        );
+        r.material.emissive.copy(r.material.color);
+        r.material.emissiveIntensity = 0.32 + caRatio * 0.85;
+        r.scale.setScalar(trUnitPulse);
+      });
     });
 
     // 4) Ca²⁺ → T 管 / SR 发光
@@ -267,10 +275,11 @@ export default function SarcomereScene({
 
     /* 高亮鼓出 — hover/select 的结构整体平滑放大 1.08 */
     lerpUniformScale(myosinCoreRef.current, highlightScaleTarget('myosin'));
-    lerpUniformScale(leftActinRef.current, highlightScaleTarget('actin'));
-    lerpUniformScale(rightActinRef.current, highlightScaleTarget('actin'));
-    lerpUniformScale(tropomyosinRefL.current, highlightScaleTarget('tropomyosin'));
-    lerpUniformScale(tropomyosinRefR.current, highlightScaleTarget('tropomyosin'));
+    ASSEMBLY_KEYS.forEach((key) => {
+      const a = actinAssemblyRefs.current[key];
+      lerpUniformScale(a.actin, highlightScaleTarget('actin'));
+      lerpUniformScale(a.tropomyosin, highlightScaleTarget('tropomyosin'));
+    });
     lerpUniformScale(tTubeRefL.current, highlightScaleTarget('sr_ttubule'));
     lerpUniformScale(tTubeRefR.current, highlightScaleTarget('sr_ttubule'));
     xbridgeRefs.current.forEach((r) => lerpUniformScale(r, highlightScaleTarget('myosin')));
@@ -280,14 +289,14 @@ export default function SarcomereScene({
       lerpUniformScale(r, target);
     });
 
-    addPulse(leftActinRef.current, 'actin');
-    addPulse(rightActinRef.current, 'actin');
+    ASSEMBLY_KEYS.forEach((key) => {
+      const a = actinAssemblyRefs.current[key];
+      addPulse(a.actin, 'actin');
+      addPulse(a.tropomyosin, 'tropomyosin');
+      a.troponins.forEach((r) => addPulse(r, 'troponin'));
+    });
     addPulse(myosinCoreRef.current, 'myosin');
     xbridgeRefs.current.forEach((r) => addPulse(r, 'myosin'));
-    troponinRefsL.current.forEach((r) => addPulse(r, 'troponin'));
-    troponinRefsR.current.forEach((r) => addPulse(r, 'troponin'));
-    addPulse(tropomyosinRefL.current, 'tropomyosin');
-    addPulse(tropomyosinRefR.current, 'tropomyosin');
     addPulse(tTubeRefL.current, 'sr_ttubule');
     addPulse(tTubeRefR.current, 'sr_ttubule');
     srRefs.current.forEach((r) => addPulse(r, 'sr_ttubule'));
@@ -346,21 +355,11 @@ export default function SarcomereScene({
           );
         })}
 
-        {/* ============ 细肌丝 actin (左右两段) ============ */}
-        <ActinAssembly
-          side="left"
-          actinRef={leftActinRef}
-          tropomyosinRef={tropomyosinRefL}
-          troponinRefs={troponinRefsL}
-          makePointerHandlers={makePointerHandlers}
-        />
-        <ActinAssembly
-          side="right"
-          actinRef={rightActinRef}
-          tropomyosinRef={tropomyosinRefR}
-          troponinRefs={troponinRefsR}
-          makePointerHandlers={makePointerHandlers}
-        />
+        {/* ============ 细肌丝 actin (4 条: 每侧 上 +0.28 / 下 -0.28, 配合 myosin heads y=±0.30 咬合) ============ */}
+        <ActinAssembly assemblyKey="leftTop"  side="left"  yOffset={+0.28} parentRefs={actinAssemblyRefs} makePointerHandlers={makePointerHandlers} />
+        <ActinAssembly assemblyKey="leftBot"  side="left"  yOffset={-0.28} parentRefs={actinAssemblyRefs} makePointerHandlers={makePointerHandlers} />
+        <ActinAssembly assemblyKey="rightTop" side="right" yOffset={+0.28} parentRefs={actinAssemblyRefs} makePointerHandlers={makePointerHandlers} />
+        <ActinAssembly assemblyKey="rightBot" side="right" yOffset={-0.28} parentRefs={actinAssemblyRefs} makePointerHandlers={makePointerHandlers} />
 
         {/* ============ 三联体: T 管 + SR 终池 ============ */}
         <Triad
@@ -745,18 +744,30 @@ function ZLine({ x }) {
 /**
  * Actin 装配体: 主轴 + tropomyosin 螺旋 + 6 颗 troponin
  *
- *   actin: 暖色绒面 (sheen + emissive)
- *   tropomyosin: 微透磨砂 (transmission 0.22)
- *   troponin: 凝胶质感 (clearcoat + transmission 0.1)
+ *   actin:        暖色绒面 (sheen + emissive)
+ *   tropomyosin:  微透磨砂 (transmission 0.22)
+ *   troponin:     凝胶质感 (clearcoat + transmission 0.1)
+ *
+ * yOffset 决定本装配在 Y 轴的位置 (±0.28),
+ * 让 cross-bridge heads (y=±0.30) 视觉上"咬合"在 actin 上.
+ *   yOffset > 0  → 上侧装配, tropomyosin 默认 y=+0.34, troponin y=+0.41
+ *   yOffset < 0  → 下侧装配, tropomyosin 默认 y=-0.34, troponin y=-0.41
  */
-function ActinAssembly({ side, actinRef, tropomyosinRef, troponinRefs, makePointerHandlers }) {
+function ActinAssembly({ assemblyKey, side, yOffset, parentRefs, makePointerHandlers }) {
   const baseX = side === 'left' ? -SARC_HALF_LEN : +SARC_HALF_LEN;
+  const sign = yOffset >= 0 ? 1 : -1;
+  const tropoY = yOffset + sign * 0.06;
+  const tnY    = yOffset + sign * 0.13;
+
+  const setActin       = (r) => { parentRefs.current[assemblyKey].actin = r; };
+  const setTropomyosin = (r) => { parentRefs.current[assemblyKey].tropomyosin = r; };
+  const setTroponin    = (i) => (r) => { parentRefs.current[assemblyKey].troponins[i] = r; };
 
   return (
     <>
       <mesh
-        ref={actinRef}
-        position={[baseX, 0, 0]}
+        ref={setActin}
+        position={[baseX, yOffset, 0]}
         rotation={[0, 0, Math.PI / 2]}
         castShadow
         receiveShadow
@@ -778,8 +789,8 @@ function ActinAssembly({ side, actinRef, tropomyosinRef, troponinRefs, makePoint
       </mesh>
 
       <mesh
-        ref={tropomyosinRef}
-        position={[baseX, 0.08, 0]}
+        ref={setTropomyosin}
+        position={[baseX, tropoY, 0]}
         rotation={[0, 0, Math.PI / 2]}
         {...makePointerHandlers('tropomyosin')}
       >
@@ -800,9 +811,9 @@ function ActinAssembly({ side, actinRef, tropomyosinRef, troponinRefs, makePoint
         const offset = -0.85 + (i / (N_TROPONIN - 1)) * 1.7;
         return (
           <mesh
-            key={`tn-${side}-${i}`}
-            ref={(r) => (troponinRefs.current[i] = r)}
-            position={[baseX + offset, 0.13, 0]}
+            key={`tn-${assemblyKey}-${i}`}
+            ref={setTroponin(i)}
+            position={[baseX + offset, tnY, 0]}
             userData={{ baseX: offset }}
             castShadow
             {...makePointerHandlers('troponin')}
