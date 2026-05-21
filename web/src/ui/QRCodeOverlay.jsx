@@ -64,7 +64,7 @@ export default function QRCodeOverlay({ visible, onClose }) {
             </button>
 
             <div className="qr-kicker">ENCORE · MOBILE</div>
-            <h2 className="qr-title">扫码上台</h2>
+            <h2 className="qr-title">扫码体验</h2>
             <p className="qr-sub">
               用手机摄像头扫码,在自己手机上听一遍肌肉的 60 秒交响。
             </p>
