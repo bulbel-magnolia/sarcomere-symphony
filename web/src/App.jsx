@@ -11,6 +11,7 @@ import CaptionOverlay   from './ui/CaptionOverlay.jsx';
 import InfoCard         from './ui/InfoCard.jsx';
 import QuickTourBanner, { hasSeenTour, markTourSeen, clearTourSeen } from './ui/QuickTourBanner.jsx';
 import TourCaptionOverlay, { TOUR_SCRIPT } from './ui/TourCaptionOverlay.jsx';
+import QRCodeOverlay from './ui/QRCodeOverlay.jsx';
 import { AudioEngine }                  from './audio/AudioEngine.js';
 import { loadEvents, loadTimeseries }   from './utils/ecc-loader.js';
 import { modeLabels }                   from './audio/mappings.js';
@@ -70,6 +71,7 @@ export default function App() {
   const [showBanner,  setShowBanner]  = useState(false);
   const [tourActive,  setTourActive]  = useState(false);
   const [freeToast,   setFreeToast]   = useState(false);
+  const [qrOpen,      setQrOpen]      = useState(false);
 
   // 2) AudioEngine 用 ref 持有, 不进 React state (避免 rerender)
   const engineRef = useRef(null);
@@ -247,6 +249,10 @@ export default function App() {
           <button type="button" className="header-action" onClick={replayTour} disabled={!ready}>
             ↻ 重播导览
           </button>
+          <button type="button" className="header-action qr-trigger" onClick={() => setQrOpen(true)}>
+            <span className="qr-trigger-glyph" aria-hidden="true">▦</span>
+            扫码体验
+          </button>
           <span className="key-hint">F · 演示模式</span>
         </div>
       </header>
@@ -389,6 +395,7 @@ export default function App() {
       </main>
 
       <QuickTourBanner visible={showBanner} onStart={startTour} onSkip={skipTour} />
+      <QRCodeOverlay visible={qrOpen} onClose={() => setQrOpen(false)} />
     </div>
   );
 }
